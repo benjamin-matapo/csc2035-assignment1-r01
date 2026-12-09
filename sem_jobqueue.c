@@ -1,8 +1,10 @@
 /*
  * Replace the following string of 0s with your student number
- * 000000000
+ * 250218365
  */
+#include <errno.h>
 #include <fcntl.h>          /* For O_* constants */
+#include <string.h>
 #include <sys/stat.h>       /* For mode constants */
 #include <semaphore.h>
 #include "shobject_name.h"
@@ -54,6 +56,19 @@ static void sem_delete(sem_t* sem, const char* sem_label) {
     sem_close(sem);
     shobject_name(sem_label, sem_name);
     sem_unlink(sem_name);
+}
+
+static int sem_wait_retry(sem_t* sem) {
+    int r;
+    do {
+        r = sem_wait(sem);
+    } while (r == -1 && errno == EINTR);
+    return r;
+}
+
+static int job_can_enqueue(job_t* job) {
+    return job && job->priority >= 1
+        && strnlen(job->label, MAX_NAME_SIZE) == MAX_NAME_SIZE - 1;
 }
 
 /* 
@@ -114,7 +129,29 @@ sem_jobqueue_t* sem_jobqueue_new(proc_t* proc) {
  * sem_jobqueue.h
  */
 job_t* sem_jobqueue_dequeue(sem_jobqueue_t* sjq, job_t* dst) {
-    return NULL;
+    job_t* job;
+
+    if (!sjq)
+        return NULL;
+
+    if (sem_wait_retry(sjq->full) == -1)
+        return NULL;
+
+    if (sem_wait_retry(sjq->mutex) == -1) {
+        sem_post(sjq->full);
+        return NULL;
+    }
+
+    job = ipc_jobqueue_dequeue(sjq->ijq, dst);
+    sem_post(sjq->mutex);
+
+    if (!job) {
+        sem_post(sjq->full);
+        return NULL;
+    }
+
+    sem_post(sjq->empty);
+    return job;
 }
 
 /* 
@@ -122,7 +159,20 @@ job_t* sem_jobqueue_dequeue(sem_jobqueue_t* sjq, job_t* dst) {
  * sem_jobqueue.h
  */
 void sem_jobqueue_enqueue(sem_jobqueue_t* sjq, job_t* job) {
-    return;
+    if (!sjq || !job_can_enqueue(job))
+        return;
+
+    if (sem_wait_retry(sjq->empty) == -1)
+        return;
+
+    if (sem_wait_retry(sjq->mutex) == -1) {
+        sem_post(sjq->empty);
+        return;
+    }
+
+    ipc_jobqueue_enqueue(sjq->ijq, job);
+    sem_post(sjq->mutex);
+    sem_post(sjq->full);
 }
 
 /* 
@@ -130,7 +180,14 @@ void sem_jobqueue_enqueue(sem_jobqueue_t* sjq, job_t* job) {
  * sem_jobqueue.h
  */
 bool sem_jobqueue_is_empty(sem_jobqueue_t* sjq) {
-    return true;
+    bool empty;
+    if (!sjq)
+        return true;
+    if (sem_wait_retry(sjq->mutex) == -1)
+        return true;
+    empty = ipc_jobqueue_is_empty(sjq->ijq);
+    sem_post(sjq->mutex);
+    return empty;
 }
 
 /* 
@@ -138,7 +195,14 @@ bool sem_jobqueue_is_empty(sem_jobqueue_t* sjq) {
  * sem_jobqueue.h
  */
 bool sem_jobqueue_is_full(sem_jobqueue_t* sjq) {
-    return true;
+    bool full;
+    if (!sjq)
+        return true;
+    if (sem_wait_retry(sjq->mutex) == -1)
+        return true;
+    full = ipc_jobqueue_is_full(sjq->ijq);
+    sem_post(sjq->mutex);
+    return full;
 }
 
 /* 
@@ -146,7 +210,14 @@ bool sem_jobqueue_is_full(sem_jobqueue_t* sjq) {
  * sem_jobqueue.h
  */
 job_t* sem_jobqueue_peek(sem_jobqueue_t* sjq, job_t* dst) {
-    return NULL;
+    job_t* job;
+    if (!sjq)
+        return NULL;
+    if (sem_wait_retry(sjq->mutex) == -1)
+        return NULL;
+    job = ipc_jobqueue_peek(sjq->ijq, dst);
+    sem_post(sjq->mutex);
+    return job;
 }
 
 /* 
@@ -154,7 +225,14 @@ job_t* sem_jobqueue_peek(sem_jobqueue_t* sjq, job_t* dst) {
  * sem_jobqueue.h
  */
 int sem_jobqueue_size(sem_jobqueue_t* sjq) {
-    return 0;
+    int size;
+    if (!sjq)
+        return 0;
+    if (sem_wait_retry(sjq->mutex) == -1)
+        return -1;
+    size = ipc_jobqueue_size(sjq->ijq);
+    sem_post(sjq->mutex);
+    return size;
 }
 
 /* 
@@ -162,7 +240,14 @@ int sem_jobqueue_size(sem_jobqueue_t* sjq) {
  * sem_jobqueue.h
  */
 int sem_jobqueue_space(sem_jobqueue_t* sjq) {
-    return 0;
+    int space;
+    if (!sjq)
+        return 0;
+    if (sem_wait_retry(sjq->mutex) == -1)
+        return -1;
+    space = ipc_jobqueue_space(sjq->ijq);
+    sem_post(sjq->mutex);
+    return space;
 }
 
 /* 
@@ -173,5 +258,11 @@ int sem_jobqueue_space(sem_jobqueue_t* sjq) {
  *      order
  */
 void sem_jobqueue_delete(sem_jobqueue_t* sjq) {
-    return;
+    if (!sjq)
+        return;
+    sem_delete(sjq->empty, sem_empty_label);
+    sem_delete(sjq->full, sem_full_label);
+    sem_delete(sjq->mutex, sem_mutex_label);
+    ipc_jobqueue_delete(sjq->ijq);
+    free(sjq);
 }

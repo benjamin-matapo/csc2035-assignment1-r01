@@ -1,6 +1,6 @@
 /*
  * Replace the following string of 0s with your student number
- * 000000000
+ * 250218365
  */
 #include <stdio.h>
 #include <unistd.h>
@@ -69,7 +69,51 @@ int joblog_init(proc_t* proc) {
  * - see job.h for a function to create a job from its string representation
  */
 job_t* joblog_read(proc_t* proc, int entry_num, job_t* job) {
-    return NULL;
+    int saved = errno;
+    char* log_name;
+    FILE* fp;
+    char buf[JOB_STR_SIZE];
+    size_t n;
+    int nl;
+    job_t* result;
+
+    if (!proc || entry_num < 0) {
+        errno = saved;
+        return NULL;
+    }
+
+    log_name = new_log_name(proc);
+    if (!log_name) {
+        errno = saved;
+        return NULL;
+    }
+
+    fp = fopen(log_name, "r");
+    free(log_name);
+    if (!fp) {
+        errno = saved;
+        return NULL;
+    }
+
+    if (fseek(fp, (long) entry_num * JOB_STR_SIZE, SEEK_SET) != 0) {
+        fclose(fp);
+        errno = saved;
+        return NULL;
+    }
+
+    n = fread(buf, 1, JOB_STR_SIZE - 1, fp);
+    nl = fgetc(fp);
+    fclose(fp);
+
+    if (n != JOB_STR_SIZE - 1 || nl != '\n') {
+        errno = saved;
+        return NULL;
+    }
+
+    buf[JOB_STR_SIZE - 1] = '\0';
+    result = str_to_job(buf, job);
+    errno = saved;
+    return result;
 }
 
 /* 
@@ -79,12 +123,66 @@ job_t* joblog_read(proc_t* proc, int entry_num, job_t* job) {
  * - see the hint for joblog_read
  */
 void joblog_write(proc_t* proc, job_t* job) {
-    return;
+    int saved = errno;
+    char* log_name;
+    char line[JOB_STR_SIZE];
+    FILE* fp;
+
+    if (!proc || !job) {
+        errno = saved;
+        return;
+    }
+
+    log_name = new_log_name(proc);
+    if (!log_name) {
+        errno = saved;
+        return;
+    }
+
+    if (!job_to_str(job, line)) {
+        free(log_name);
+        errno = saved;
+        return;
+    }
+
+    fp = fopen(log_name, "a");
+    free(log_name);
+    if (!fp) {
+        errno = saved;
+        return;
+    }
+
+    if (fprintf(fp, "%s\n", line) != JOB_STR_SIZE) {
+        fclose(fp);
+        errno = saved;
+        return;
+    }
+
+    if (fclose(fp) != 0) {
+        errno = saved;
+        return;
+    }
+
+    errno = saved;
 }
 
 /* 
  * TODO: you must implement this function.
  */
 void joblog_delete(proc_t* proc) {
-    return;
+    int saved = errno;
+    char* log_name;
+
+    if (!proc) {
+        errno = saved;
+        return;
+    }
+
+    log_name = new_log_name(proc);
+    if (log_name) {
+        unlink(log_name);
+        free(log_name);
+    }
+
+    errno = saved;
 }

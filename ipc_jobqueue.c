@@ -1,8 +1,12 @@
 /*
  * Replace the following string of 0s with your student number
- * 000000000
+ * 250218365
  */
 #include "ipc_jobqueue.h"
+
+static pri_jobqueue_t* queue_of(ipc_jobqueue_t* ijq) {
+    return (pri_jobqueue_t*) ijq->addr;
+}
 
 /* 
  * DO NOT EDIT the ipc_jobqueue_new function.
@@ -26,7 +30,10 @@ ipc_jobqueue_t* ipc_jobqueue_new(proc_t* proc) {
  * - and remember you must call do_critical_work
  */
 job_t* ipc_jobqueue_dequeue(ipc_jobqueue_t* ijq, job_t* dst) {
-    return NULL;
+    if (!ijq)
+        return pri_jobqueue_dequeue(NULL, dst);
+    do_critical_work(ijq->proc);
+    return pri_jobqueue_dequeue(queue_of(ijq), dst);
 }
 
 /* 
@@ -35,7 +42,12 @@ job_t* ipc_jobqueue_dequeue(ipc_jobqueue_t* ijq, job_t* dst) {
  * - see ipc_jobqueue_dequeue hint
  */
 void ipc_jobqueue_enqueue(ipc_jobqueue_t* ijq, job_t* job) {
-    return;
+    if (!ijq) {
+        pri_jobqueue_enqueue(NULL, job);
+        return;
+    }
+    do_critical_work(ijq->proc);
+    pri_jobqueue_enqueue(queue_of(ijq), job);
 }
     
 /* 
@@ -44,7 +56,10 @@ void ipc_jobqueue_enqueue(ipc_jobqueue_t* ijq, job_t* job) {
  * - see ipc_jobqueue_dequeue hint
  */
 bool ipc_jobqueue_is_empty(ipc_jobqueue_t* ijq) {
-    return true;
+    if (!ijq)
+        return pri_jobqueue_is_empty(NULL);
+    do_critical_work(ijq->proc);
+    return pri_jobqueue_is_empty(queue_of(ijq));
 }
 
 /* 
@@ -53,7 +68,10 @@ bool ipc_jobqueue_is_empty(ipc_jobqueue_t* ijq) {
  * - see ipc_jobqueue_dequeue hint
  */
 bool ipc_jobqueue_is_full(ipc_jobqueue_t* ijq) {
-    return true;
+    if (!ijq)
+        return pri_jobqueue_is_full(NULL);
+    do_critical_work(ijq->proc);
+    return pri_jobqueue_is_full(queue_of(ijq));
 }
 
 /* 
@@ -62,7 +80,10 @@ bool ipc_jobqueue_is_full(ipc_jobqueue_t* ijq) {
  * - see ipc_jobqueue_dequeue hint
  */
 job_t* ipc_jobqueue_peek(ipc_jobqueue_t* ijq, job_t* dst) {
-    return NULL;
+    if (!ijq)
+        return pri_jobqueue_peek(NULL, dst);
+    do_critical_work(ijq->proc);
+    return pri_jobqueue_peek(queue_of(ijq), dst);
 }
 
 /* 
@@ -71,7 +92,10 @@ job_t* ipc_jobqueue_peek(ipc_jobqueue_t* ijq, job_t* dst) {
  * - see ipc_jobqueue_dequeue hint
  */
 int ipc_jobqueue_size(ipc_jobqueue_t* ijq) {
-    return 0;
+    if (!ijq)
+        return pri_jobqueue_size(NULL);
+    do_critical_work(ijq->proc);
+    return pri_jobqueue_size(queue_of(ijq));
 }
 
 /* 
@@ -80,7 +104,10 @@ int ipc_jobqueue_size(ipc_jobqueue_t* ijq) {
  * - see ipc_jobqueue_dequeue hint
  */
 int ipc_jobqueue_space(ipc_jobqueue_t* ijq) {
-    return 0;
+    if (!ijq)
+        return pri_jobqueue_space(NULL);
+    do_critical_work(ijq->proc);
+    return pri_jobqueue_space(queue_of(ijq));
 }
 
 /* 
@@ -89,5 +116,5 @@ int ipc_jobqueue_space(ipc_jobqueue_t* ijq) {
  * - look at how the ipc_jobqueue is allocated in ipc_jobqueue_new
  */
 void ipc_jobqueue_delete(ipc_jobqueue_t* ijq) {
-    return;
+    ipc_delete(ijq);
 }
